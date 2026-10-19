@@ -4,7 +4,8 @@
 Mirrors jupyter docker-stacks' start-notebook.py contract (NOTEBOOK_ARGS, JUPYTER_PORT, extra argv,
 NB_PREFIX) so it works however OICM launches the notebook. vLLM settings mirror the prod DeepSeek
 serve; override without a rebuild via /home/jovyan/.serve.env (KEY=VALUE lines):
-  MODEL, SERVED_NAME, TP, SERVE_ARGS (appended), SERVE_DISABLE=1 (Jupyter only).
+  MODEL, SERVED_NAME, TP, SERVE_ARGS (appended), SERVE_DISABLE=1 (Jupyter only);
+  any other KEY=VALUE is exported as an environment variable for vLLM.
 Logs: /home/jovyan/.vllm-serve.log (on the DV, survives restarts).
 """
 import os, shlex, subprocess, sys
@@ -23,7 +24,11 @@ if os.path.isfile(env_file):
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             k, v = line.split("=", 1)
-            cfg[k.strip()] = v.strip()
+            k, v = k.strip(), v.strip()
+            if k in cfg:
+                cfg[k] = v
+            else:
+                os.environ[k] = v  # any other key is exported to vLLM's environment
 
 cache = os.path.join(HOME, ".cache")
 os.environ.setdefault("XDG_CACHE_HOME", cache)
