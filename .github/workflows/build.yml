@@ -20,6 +20,7 @@ jobs:
           push: true
           tags: |
             ghcr.io/ihubanov/vllm-dsv41-1017-nb:v0.32.0-pr61530
+            ghcr.io/ihubanov/vllm-dsv41-1017-nb:v0.32.0-pr61530-r2
             ghcr.io/ihubanov/vllm-dsv41-1017-nb:sha-${{ github.sha }}
   proxy:
     runs-on: ubuntu-latest

@@ -33,7 +33,9 @@ RUN python -m pip install --no-cache-dir "jupyterlab>=4" "jupyter-server-proxy==
 
 COPY start-notebook.py /usr/local/bin/start-notebook.py
 COPY jupyter_server_config.py /etc/jupyter/jupyter_server_config.py
-RUN chmod 755 /usr/local/bin/start-notebook.py \
+# OICM launches notebooks as `tini -- start-notebook.sh` (docker-stacks name), ignoring our CMD.
+RUN printf '#!/bin/sh\nexec python3 /usr/local/bin/start-notebook.py "$@"\n' > /usr/local/bin/start-notebook.sh \
+ && chmod 755 /usr/local/bin/start-notebook.py /usr/local/bin/start-notebook.sh \
  && (useradd --uid 10000 -M -d /home/jovyan jovyan || true)
 
 # OICM runs notebooks as a non-root uid with no passwd entry -> torch/vLLM getpwuid KeyError unless set.
@@ -43,4 +45,4 @@ WORKDIR /home/jovyan
 USER 10000
 EXPOSE 8888 8000
 ENTRYPOINT ["tini", "-g", "--"]
-CMD ["start-notebook.py"]
+CMD ["start-notebook.sh"]
