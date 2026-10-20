@@ -58,9 +58,18 @@ if cfg["SERVE_DISABLE"] != "1":
     log.write(("\n===== start: " + " ".join(cmd) + "\n").encode())
     subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
 
-jcmd = ["jupyter", "lab", "--ip=0.0.0.0", f"--port={os.environ.get('JUPYTER_PORT', '8888')}",
-        "--no-browser", f"--ServerApp.root_dir={HOME}"]
+# OICM passes its own Jupyter flags (e.g. --ip=0.0.0.0) as argv; traitlets rejects duplicates,
+# so a default is only added when the caller didn't already set that option.
+extra = shlex.split(os.environ.get("NOTEBOOK_ARGS", "")) + sys.argv[1:]
+given = {a.split("=", 1)[0].lstrip("-") for a in extra if a.startswith("--")}
+defaults = [("ip", "0.0.0.0"), ("port", os.environ.get("JUPYTER_PORT", "8888")),
+            ("ServerApp.root_dir", HOME)]
 if os.environ.get("NB_PREFIX"):
-    jcmd.append(f"--ServerApp.base_url={os.environ['NB_PREFIX']}")
-jcmd += shlex.split(os.environ.get("NOTEBOOK_ARGS", "")) + sys.argv[1:]
+    defaults.append(("ServerApp.base_url", os.environ["NB_PREFIX"]))
+alias = {"ip": "ServerApp.ip", "port": "ServerApp.port"}
+jcmd = ["jupyter", "lab", "--no-browser"]
+for k, v in defaults:
+    if k not in given and alias.get(k) not in given:
+        jcmd.append(f"--{k}={v}")
+jcmd += extra
 os.execvp(jcmd[0], jcmd)
