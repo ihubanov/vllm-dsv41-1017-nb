@@ -61,6 +61,13 @@ if cfg["SERVE_DISABLE"] != "1":
 # OICM passes its own Jupyter flags (e.g. --ip=0.0.0.0) as argv; traitlets rejects duplicates,
 # so a default is only added when the caller didn't already set that option.
 extra = shlex.split(os.environ.get("NOTEBOOK_ARGS", "")) + sys.argv[1:]
+# Pin the Jupyter token: OICM mints a new one on every (re)deploy, which breaks API clients
+# that use it as a bearer. If the data volume holds ~/.fixed_jupyter_token, it replaces OICM's.
+fixed = os.path.join(HOME, ".fixed_jupyter_token")
+if os.path.isfile(fixed) and open(fixed).read().strip():
+    tok = open(fixed).read().strip()
+    extra = [a for a in extra if not a.startswith(("--ServerApp.token=", "--IdentityProvider.token="))]
+    extra.append(f"--IdentityProvider.token={tok}")
 given = {a.split("=", 1)[0].lstrip("-") for a in extra if a.startswith("--")}
 defaults = [("ip", "0.0.0.0"), ("port", os.environ.get("JUPYTER_PORT", "8888")),
             ("ServerApp.root_dir", HOME)]
