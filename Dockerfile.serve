@@ -1,0 +1,39 @@
+# SERVE-MODE variant of vllm-dsv41-1017-nb for a platform v1.15 "Data Volume" custom_model_server deployment.
+#
+# Same patched vLLM as the notebook image (v0.32.0 + the gated engram #61530 overlay that loads the 1017
+# MXFP4 Engram tables), but the entrypoint runs a plain model server instead of Jupyter:
+#   serve_shim on :8080 (the platform's traffic + health port) proxies to `vllm serve /data-volume` on :8000.
+# Use it as a platform Data Volume deployment's custom_model_server (image/tag), mounting the 1017 DV read-only;
+# the platform mounts the DV at /data-volume. Weights are read in place, no copy / no re-download.
+FROM vllm/vllm-openai:v0.32.0
+
+USER root
+ENV DEBIAN_FRONTEND=noninteractive
+RUN ln -sf "$(command -v python3)" /usr/local/bin/python \
+ && apt-get update && apt-get install -y --no-install-recommends build-essential tini curl \
+ && rm -rf /var/lib/apt/lists/*
+
+# ── #61530 engram overlay, gated by sha256 (identical to the notebook image) ──
+ARG ENGRAM_BASE_SHA=80d6f14973c99be431029e0fba4a6a784a428501bd6ba1726cff0879e0e1627f
+ARG ENGRAM_PR_SHA=76c23fccd091a9f649424af7128c4c1f70e4bf467c5a5e7e181f7895597e4eb1
+COPY engram.py /tmp/engram_pr61530.py
+RUN set -e; F=$(python -c "import vllm,os;print(os.path.join(os.path.dirname(vllm.__file__),'models/deepseek_v41/common/engram.py'))"); \
+    echo "$ENGRAM_BASE_SHA  $F" | sha256sum -c - ; \
+    echo "$ENGRAM_PR_SHA  /tmp/engram_pr61530.py" | sha256sum -c - ; \
+    cp /tmp/engram_pr61530.py "$F" && rm /tmp/engram_pr61530.py && \
+    python -c "import vllm.models.deepseek_v41.common.engram as e, inspect; assert 'mxfp4' in inspect.getsource(e); print('engram overlay OK')"
+
+# ── serve-mode entrypoint (shim on :8080 -> vLLM on :8000), no Jupyter ──
+RUN python -m pip install --no-cache-dir "fastapi>=0.110" "uvicorn[standard]>=0.29" "httpx>=0.27" \
+ && python -c "import torch,vllm;print('torch',torch.__version__,'vllm',vllm.__version__)"
+COPY serve_shim.py start-serve.py /app/
+RUN chmod 755 /app/start-serve.py && (useradd --uid 10000 -M -d /tmp runner || true)
+
+# the platform runs the container as a non-root uid with no passwd entry; only /tmp is writable.
+ENV HOME=/tmp USER=runner LOGNAME=runner HF_HUB_OFFLINE=1 \
+    VLLM_USE_FLASHINFER_MOE_FP4=1 VLLM_ALLOW_LONG_MAX_MODEL_LEN=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+USER 10000
+EXPOSE 8080 8000
+ENTRYPOINT ["tini", "-g", "--"]
+CMD ["python3", "/app/start-serve.py"]
