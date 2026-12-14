@@ -1,0 +1,27 @@
+# SHIMLESS serve-mode image on UPSTREAM vLLM v0.35.0 (2026-12-09), with no overlay.
+# v0.35.0 ships vllm-project/vllm#61530 (MXFP4-packed Engram tables) natively, so the same image serves the
+# official FP8 checkpoints (1017/1214) and the NVFP4 ones with MXFP4 Engram. Same entrypoint, env and :8080
+# contract as Dockerfile.serve-direct (v0.32.0 + overlay), so OICM deployments swap by changing only the tag.
+FROM vllm/vllm-openai:v0.35.0
+
+USER root
+ENV DEBIAN_FRONTEND=noninteractive
+RUN ln -sf "$(command -v python3)" /usr/local/bin/python \
+ && apt-get update && apt-get install -y --no-install-recommends tini curl \
+ && rm -rf /var/lib/apt/lists/*
+
+# Fail the build if this vLLM lacks MXFP4 Engram support (#61530) or DeepSeek V4.1 support.
+RUN python -c "import vllm, inspect, vllm.models.deepseek_v41.common.engram as e; \
+src=inspect.getsource(e); assert 'mxfp4' in src.lower(), 'no MXFP4 engram'; print('vllm', vllm.__version__, 'engram mxfp4 OK')"
+
+COPY start-serve-direct.py /app/
+RUN chmod 755 /app/start-serve-direct.py && (useradd --uid 10000 -M -d /tmp runner || true)
+
+# The platform runs the container as a non-root uid with no passwd entry; only /tmp is writable.
+ENV HOME=/tmp USER=runner LOGNAME=runner HF_HUB_OFFLINE=1 \
+    VLLM_USE_FLASHINFER_MOE_FP4=1 VLLM_ALLOW_LONG_MAX_MODEL_LEN=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+USER 10000
+EXPOSE 8080
+ENTRYPOINT ["tini", "-g", "--"]
+CMD ["python3", "/app/start-serve-direct.py"]
