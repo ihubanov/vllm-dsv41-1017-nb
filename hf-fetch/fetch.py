@@ -25,8 +25,9 @@ todo = [f for f in files if lsize(f.path) != f.size]
 log(f"repo {REPO} -> {DEST}: {len(files)} files {total/1e9:.2f} GB; complete {len(have)} "
     f"({sum(f.size for f in have)/1e9:.2f} GB); to fetch {len(todo)} ({sum(f.size for f in todo)/1e9:.2f} GB)")
 for f in todo: log(f"  todo {f.path} local={lsize(f.path)} want={f.size}")
-done_bytes = sum(f.size for f in have); t0 = time.time(); stop = False
+prev = None; stop = False
 def ticker():
+    global prev
     while not stop:
         time.sleep(60)
         cur = sum(max(lsize(f.path), 0) for f in files)
@@ -37,20 +38,27 @@ def ticker():
                 if x.endswith(".incomplete"):
                     try: inc += os.path.getsize(os.path.join(root, x))
                     except OSError: pass
-        got = cur + inc; rate = (got - done_bytes) / max(time.time() - t0, 1)
+        got = cur + inc; now = time.time()
+        rate = (got - prev[1]) / (now - prev[0]) if prev else 0; prev = (now, got)
         eta = (total - got) / rate / 60 if rate > 0 else -1
         log(f"PROGRESS {got/1e9:.1f}/{total/1e9:.1f} GB ({100*got/total:.1f}%) {rate/1e6:.0f} MB/s eta {eta:.0f} min")
 threading.Thread(target=ticker, daemon=True).start()
-for i, f in enumerate(todo, 1):
+from concurrent.futures import ThreadPoolExecutor
+WORKERS = int(os.environ.get("FETCH_WORKERS", "8"))
+def get(job):
+    i, f = job
     for attempt in range(1, 1000):
         try:
             log(f"[{i}/{len(todo)}] get {f.path} ({f.size/1e9:.2f} GB) attempt {attempt}")
             hf_hub_download(REPO, f.path, local_dir=DEST, token=os.environ.get("HF_TOKEN") or None)
-            if lsize(f.path) == f.size: log(f"[{i}/{len(todo)}] ok {f.path}"); break
+            if lsize(f.path) == f.size: log(f"[{i}/{len(todo)}] ok {f.path}"); return
             log(f"size mismatch {f.path}: {lsize(f.path)} != {f.size}")
         except Exception as e:
             log(f"ERROR {f.path}: {e!r}"); traceback.print_exc(); sys.stdout.flush()
         time.sleep(min(60, 5 * attempt))
+# biggest files first so the two ~101 GB shards don't end up as a serial tail
+jobs = sorted(enumerate(todo, 1), key=lambda j: -j[1].size)
+with ThreadPoolExecutor(WORKERS) as ex: list(ex.map(get, jobs))
 stop = True
 bad = [f.path for f in files if lsize(f.path) != f.size]
 log(f"FETCH DONE: {len(files)-len(bad)}/{len(files)} files complete; bad={bad}")

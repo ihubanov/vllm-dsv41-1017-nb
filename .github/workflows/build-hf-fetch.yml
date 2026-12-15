@@ -17,4 +17,6 @@ jobs:
           context: .
           file: Dockerfile.hf-fetch
           push: true
-          tags: ghcr.io/ihubanov/vllm-dsv41-1017-nb:hf-fetch
+          tags: |
+            ghcr.io/ihubanov/vllm-dsv41-1017-nb:hf-fetch
+            ghcr.io/ihubanov/vllm-dsv41-1017-nb:hf-fetch-${{ github.run_number }}
