@@ -1,0 +1,11 @@
+# Download-only notebook image: OICM launches `tini -- start-notebook.sh`; ours runs hf-fetch/fetch.py, which
+# downloads an HF repo into the notebook's read-write DV (/home/jovyan) and logs progress to stdout (OICM logs API).
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf /var/lib/apt/lists/* \
+ && pip install --no-cache-dir "huggingface_hub[hf_xet]>=0.34"
+COPY hf-fetch/fetch.py /usr/local/bin/fetch.py
+RUN printf '#!/bin/sh\nexec python3 -u /usr/local/bin/fetch.py\n' > /usr/local/bin/start-notebook.sh \
+ && chmod 755 /usr/local/bin/start-notebook.sh /usr/local/bin/fetch.py
+ENV HOME=/home/jovyan PYTHONUNBUFFERED=1 HF_HUB_DISABLE_PROGRESS_BARS=1
+ENTRYPOINT ["tini", "-g", "--"]
+CMD ["start-notebook.sh"]

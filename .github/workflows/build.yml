@@ -2,7 +2,7 @@ name: build
 on:
   push:
     branches: [main]
-    paths-ignore: [Dockerfile.serve-direct-v035, .github/workflows/build-v035.yml, .github/workflows/build.yml]
+    paths-ignore: [Dockerfile.serve-direct-v035, .github/workflows/build-v035.yml, .github/workflows/build.yml, Dockerfile.hf-fetch, 'hf-fetch/**', .github/workflows/build-hf-fetch.yml]
   workflow_dispatch: {}
 permissions: { contents: read, packages: write }
 jobs:
