@@ -5,8 +5,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends tini && rm -rf 
  && pip install --no-cache-dir "huggingface_hub[hf_xet]>=0.34" requests
 COPY hf-fetch/fetch.py /usr/local/bin/fetch.py
 COPY hf-fetch/fetch_throttled.py /usr/local/bin/fetch_throttled.py
-RUN printf '#!/bin/sh\nexec python3 -u /usr/local/bin/fetch_throttled.py\n' > /usr/local/bin/start-notebook.sh \
+# FETCH_MBPS=0 -> unthrottled parallel fetch.py; >0 -> single-stream fetch_throttled.py capped at that many MB/s.
+RUN printf '#!/bin/sh\nif [ "${FETCH_MBPS:-0}" = "0" ]; then exec python3 -u /usr/local/bin/fetch.py; fi\nexec python3 -u /usr/local/bin/fetch_throttled.py\n' > /usr/local/bin/start-notebook.sh \
  && chmod 755 /usr/local/bin/start-notebook.sh /usr/local/bin/fetch.py /usr/local/bin/fetch_throttled.py
-ENV HOME=/home/jovyan PYTHONUNBUFFERED=1 HF_HUB_DISABLE_PROGRESS_BARS=1 HF_XET_HIGH_PERFORMANCE=1 FETCH_WORKERS=8 FETCH_MBPS=20
+ENV HOME=/home/jovyan PYTHONUNBUFFERED=1 HF_HUB_DISABLE_PROGRESS_BARS=1 HF_XET_HIGH_PERFORMANCE=1 FETCH_WORKERS=8 FETCH_MBPS=0 \
+    HF_REPO=0xMagnus/DeepSeek-V4.1-Flash-1214-UNCENSORED-FP8
+# Notebooks take no env vars, so the repo is baked per build (2026-12-30: 0xMagnus 1214 uncensored, full speed at UAE night).
 ENTRYPOINT ["tini", "-g", "--"]
 CMD ["start-notebook.sh"]
